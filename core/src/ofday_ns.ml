@@ -49,6 +49,34 @@ let next t = of_span_since_start_of_day_opt (Span.next t)
 let prev t = of_span_since_start_of_day_opt (Span.prev t)
 let diff t u = Span.( - ) t u
 
+let[@cold] create_input_out_of_bounds ~hr ~min ~sec ~ms ~us ~ns =
+  raise_s
+    [%message
+      "Time_ns.Ofday.create: input out of bounds"
+        (hr : int option)
+        (min : int option)
+        (sec : int option)
+        (ms : int option)
+        (us : int option)
+        (ns : int option)]
+;;
+
+let create_max_term = Int63.(max_value / of_int 6)
+let create_max_hr = Int63.(create_max_term / Span.to_int63_ns Span.hour)
+let create_max_min = Int63.(create_max_term / Span.to_int63_ns Span.minute)
+let create_max_sec = Int63.(create_max_term / Span.to_int63_ns Span.second)
+let create_max_ms = Int63.(create_max_term / Span.to_int63_ns Span.millisecond)
+let create_max_us = Int63.(create_max_term / Span.to_int63_ns Span.microsecond)
+let create_max_ns = create_max_term
+
+let[@inline always] is_field_out_of_bounds field ~max_abs =
+  match field with
+  | None -> false
+  | Some v ->
+    let v = Int63.of_int v in
+    Int63.( < ) v (Int63.neg max_abs) || Int63.( > ) v max_abs
+;;
+
 let[@zero_alloc] create ?hr ?min ?sec ?ms ?us ?ns () =
   (* Similar to [Time.Ofday.create], if we detect a leap second we strip off all
      sub-second elements so that HH:MM:60.XXXXXXXXX is all mapped to HH:MM:60. *)
@@ -57,6 +85,13 @@ let[@zero_alloc] create ?hr ?min ?sec ?ms ?us ?ns () =
     | Some 60 -> Some 0, Some 0, Some 0
     | _ -> ms, us, ns
   in
+  if is_field_out_of_bounds hr ~max_abs:create_max_hr
+     || is_field_out_of_bounds min ~max_abs:create_max_min
+     || is_field_out_of_bounds sec ~max_abs:create_max_sec
+     || is_field_out_of_bounds ms ~max_abs:create_max_ms
+     || is_field_out_of_bounds us ~max_abs:create_max_us
+     || is_field_out_of_bounds ns ~max_abs:create_max_ns
+  then create_input_out_of_bounds ~hr ~min ~sec ~ms ~us ~ns;
   of_span_since_start_of_day_exn (Span.create ?hr ?min ?sec ?ms ?us ?ns ())
 ;;
 
@@ -349,6 +384,29 @@ let%expect_test "small_diff" =
     small_diff 23:19:00.000000000 00:52:00.000000000 = 27m
     small_diff 00:00:00.000000000 24:00:00.000000000 = 0s
     small_diff 24:00:00.000000000 00:00:00.000000000 = 0s
+    |}]
+;;
+
+let%expect_test "create overflow" =
+  let check f =
+    match f () with
+    | ofday -> printf "%s\n" (to_string ofday)
+    | exception _ -> printf "raises\n"
+  in
+  check (fun () -> create ~hr:2562048 ());
+  check (fun () -> create ~min:153722868 ());
+  check (fun () -> create ~hr:Int.min_value ());
+  check (fun () -> create ~ns:Int.max_value ());
+  check (fun () -> create ~hr:24 ());
+  check (fun () -> create ~hr:1 ~min:(-30) ());
+  [%expect
+    {|
+    raises
+    raises
+    raises
+    raises
+    24:00:00.000000000
+    00:30:00.000000000
     |}]
 ;;
 
