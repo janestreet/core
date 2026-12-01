@@ -461,14 +461,17 @@ let add_months t n =
   (* correct for december *)
   let y, m = if Int.( = ) m 0 then y - 1, m + 12 else y, m in
   let m = Month.of_int_exn m in
-  (* handle invalid dates for months with fewer number of days *)
-  let rec try_create d =
-    try create_exn ~y ~m ~d with
-    | _exn ->
-      assert (Int.( >= ) d 1);
-      try_create (d - 1)
-  in
-  try_create (day t)
+  if Int.( < ) y 0 || Int.( > ) y 9999
+  then create_exn ~y ~m ~d:(day t)
+  else (
+    (* handle invalid dates for months with fewer number of days *)
+    let rec try_create d =
+      try create_exn ~y ~m ~d with
+      | _exn ->
+        assert (Int.( >= ) d 1);
+        try_create (d - 1)
+    in
+    try_create (day t))
 ;;
 
 let add_years t n = add_months t (n * 12)
@@ -508,6 +511,7 @@ let ordinal_date t =
 ;;
 
 let last_week_of_year y =
+  let y = if Int.( < ) y 0 then y + 400 else y in
   let first_of_year = create_exn ~y ~m:Jan ~d:1 in
   let is t day = Day_of_week.equal (day_of_week t) day in
   if is first_of_year Thu || (is_leap_year ~year:y && is first_of_year Wed)
@@ -581,8 +585,11 @@ let rec diff_business_days ?(is_weekday = Day_of_week.is_weekday) t1 t2 ~is_holi
 let add_days_skipping t ~skip n =
   let step = if Int.( >= ) n 0 then 1 else -1 in
   let rec loop t k =
-    let t_next = add_days t step in
-    if skip t then loop t_next k else if Int.( = ) k 0 then t else loop t_next (k - 1)
+    if skip t
+    then loop (add_days t step) k
+    else if Int.( = ) k 0
+    then t
+    else loop (add_days t step) (k - 1)
   in
   loop t (abs n)
 ;;
