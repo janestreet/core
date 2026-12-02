@@ -211,7 +211,9 @@ end = struct
   let unlink_before t =
     let node = t.prev in
     if is_singleton node
-    then node
+    then (
+      Header.check_no_pending_iterations t.header;
+      node)
     else (
       Header.incr_length t.header ~by:(-1);
       unsafe_split_or_splice_before t node;
@@ -222,7 +224,9 @@ end = struct
   let unlink_after t =
     let node = t.next in
     if is_singleton node
-    then node
+    then (
+      Header.check_no_pending_iterations t.header;
+      node)
     else (
       Header.incr_length t.header ~by:(-1);
       unsafe_split_or_splice_after t node;
@@ -279,16 +283,19 @@ let map t ~f =
   match !t with
   | Null -> create ()
   | This first ->
-    let new_first = Elt.create (f (Elt.value first)) in
-    Header.with_iteration (Elt.header first) (fun () ->
-      let rec loop f acc first elt =
-        let acc = Elt.insert_after acc (f (Elt.value elt)) in
-        let next = Elt.next elt in
-        if not (phys_equal next first) then loop f acc first next
-      in
-      (* unroll and skip first elt *)
-      let next = Elt.next first in
-      if not (phys_equal next first) then loop f new_first first next);
+    let new_first =
+      Header.with_iteration (Elt.header first) (fun () ->
+        let new_first = Elt.create (f (Elt.value first)) in
+        let rec loop f acc first elt =
+          let acc = Elt.insert_after acc (f (Elt.value elt)) in
+          let next = Elt.next elt in
+          if not (phys_equal next first) then loop f acc first next
+        in
+        (* unroll and skip first elt *)
+        let next = Elt.next first in
+        if not (phys_equal next first) then loop f new_first first next;
+        new_first)
+    in
     ref (This new_first)
 ;;
 
@@ -296,16 +303,19 @@ let mapi t ~f =
   match !t with
   | Null -> create ()
   | This first ->
-    let new_first = Elt.create (f 0 (Elt.value first)) in
-    Header.with_iteration (Elt.header first) (fun () ->
-      let rec loop f i acc first elt =
-        let acc = Elt.insert_after acc (f i (Elt.value elt)) in
-        let next = Elt.next elt in
-        if not (phys_equal next first) then loop f (i + 1) acc first next
-      in
-      (* unroll and skip first elt *)
-      let next = Elt.next first in
-      if not (phys_equal next first) then loop f 1 new_first first next);
+    let new_first =
+      Header.with_iteration (Elt.header first) (fun () ->
+        let new_first = Elt.create (f 0 (Elt.value first)) in
+        let rec loop f i acc first elt =
+          let acc = Elt.insert_after acc (f i (Elt.value elt)) in
+          let next = Elt.next elt in
+          if not (phys_equal next first) then loop f (i + 1) acc first next
+        in
+        (* unroll and skip first elt *)
+        let next = Elt.next first in
+        if not (phys_equal next first) then loop f 1 new_first first next;
+        new_first)
+    in
     ref (This new_first)
 ;;
 
@@ -510,7 +520,14 @@ let t_sexp_grammar elt_grammar =
 ;;
 
 let copy t = of_list (to_list t)
-let clear t = t := Null
+
+let clear t =
+  match !t with
+  | Null -> ()
+  | This first ->
+    Header.check_no_pending_iterations (Elt.header first);
+    t := Null
+;;
 
 let compare compare_elt t1 t2 =
   match !t1, !t2 with
@@ -559,8 +576,8 @@ let transfer ~src ~dst =
   | This src_head ->
     (match !dst with
      | Null ->
-       dst := This src_head;
-       clear src
+       clear src;
+       dst := This src_head
      | This dst_head ->
        (match Header.merge (Elt.header src_head) (Elt.header dst_head) with
         | `Same_already -> raise_transfer_src_and_dst_are_same_list ()
@@ -574,14 +591,13 @@ let mapi_inplace t ~f = iteri_elt t ~f:(fun i elt -> Elt.set elt (f i (Elt.value
 
 let remove_list t to_remove =
   List.iter to_remove ~f:(fun elt ->
-    (match !t with
-     | Null -> ()
-     | This head ->
-       if Elt.equal head elt
-       then (
-         let next_elt = Elt.next elt in
-         t := if Elt.equal head next_elt then Null else This next_elt));
-    Elt.unlink elt)
+    let next_elt = Elt.next elt in
+    Elt.unlink elt;
+    match !t with
+    | Null -> ()
+    | This head ->
+      if Elt.equal head elt
+      then t := if Elt.equal head next_elt then Null else This next_elt)
 ;;
 
 let filter_inplace t ~f =
