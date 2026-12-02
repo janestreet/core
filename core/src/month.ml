@@ -127,7 +127,9 @@ include Comparable.Make_binable_using_comparator (struct
    symbolic converters. *)
 let sexp_of_t = T.sexp_of_t
 let t_of_sexp = T.t_of_sexp
-let shift t i = of_int_exn (1 + Int.( % ) (to_int t - 1 + i) num_months)
+let shift t i =
+  of_int_exn (1 + Int.( % ) (to_int t - 1 + Int.( % ) i num_months) num_months)
+;;
 
 let all_strings =
   Portable_lazy.from_fun (fun () ->
