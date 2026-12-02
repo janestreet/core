@@ -131,12 +131,27 @@ let[@zero_alloc] next_multiple_internal
   =
   if Span.( <= ) interval Span.zero
   then raise_next_multiple_got_nonpositive_interval ~calling_function_name interval;
-  let base_to_after = diff after base in
-  if Span.( < ) base_to_after Span.zero
-  then base (* [after < base], choose [k = 0]. *)
+  if after < base || (can_equal_after && after = base)
+  then base (* choose [k = 0]. *)
   else (
-    let next = add base (Span.scale_int63 interval (Span.div base_to_after interval)) in
-    if next > after || (can_equal_after && next = after) then next else add next interval)
+    (* [after - base] may not fit in an int: divide each by [interval]. With
+       [after = qa * interval + ra] and [base = qb * interval + rb] (floor division,
+       [0 <= ra, rb < interval]), [after - base = k * interval + rem] where
+       [k = qa - qb - (ra < rb ? 1 : 0)] and [0 <= rem < interval]. [k] and the final sum
+       are computed modulo 2^63, which is exact whenever the result fits. *)
+    let qa = Span.div after interval in
+    let qb = Span.div base interval in
+    let ra = diff after (Span.scale_int63 interval qa) in
+    let rb = diff base (Span.scale_int63 interval qb) in
+    let borrow = Span.( < ) ra rb in
+    let k =
+      if borrow then Int63.( - ) (Int63.( - ) qa qb) Int63.one else Int63.( - ) qa qb
+    in
+    let rem = if borrow then add (diff ra rb) interval else diff ra rb in
+    let k =
+      if can_equal_after && Span.( = ) rem Span.zero then k else Int63.( + ) k Int63.one
+    in
+    add base (Span.scale_int63 interval k))
 ;;
 
 let prev_multiple_internal
@@ -146,12 +161,26 @@ let prev_multiple_internal
   ~before
   ~interval
   =
-  next_multiple_internal
-    ~calling_function_name
-    ~can_equal_after:(not can_equal_before)
-    ~base
-    ~after:(sub before interval)
-    ~interval
+  if Span.( <= ) interval Span.zero
+  then raise_next_multiple_got_nonpositive_interval ~calling_function_name interval;
+  if before < base || ((not can_equal_before) && before = base)
+  then base (* no [k >= 0] qualifies; as before, return [base] *)
+  else (
+    let qa = Span.div before interval in
+    let qb = Span.div base interval in
+    let ra = diff before (Span.scale_int63 interval qa) in
+    let rb = diff base (Span.scale_int63 interval qb) in
+    let borrow = Span.( < ) ra rb in
+    let k =
+      if borrow then Int63.( - ) (Int63.( - ) qa qb) Int63.one else Int63.( - ) qa qb
+    in
+    let rem = if borrow then add (diff ra rb) interval else diff ra rb in
+    let k =
+      if (not can_equal_before) && Span.( = ) rem Span.zero
+      then Int63.( - ) k Int63.one
+      else k
+    in
+    add base (Span.scale_int63 interval k))
 ;;
 
 let next_multiple ?(can_equal_after = false) ~base ~after ~interval () : t =
@@ -1664,6 +1693,26 @@ module O = struct
   let[@zero_alloc strict] ( + ) = [%eta2 add]
   let[@zero_alloc strict] ( - ) = [%eta2 diff]
 end
+
+let%expect_test "next_multiple and prev_multiple overflow" =
+  let after = of_string_with_utc_offset "2026-01-01 00:12:25Z" in
+  print_endline
+    (to_string_utc
+       (next_multiple ~base:min_value_for_1us_rounding ~after ~interval:Span.day ()));
+  [%expect {| 2026-01-02 00:00:00.000000000Z |}];
+  print_endline
+    (to_string_utc
+       (prev_multiple ~base:min_value_for_1us_rounding ~before:after ~interval:Span.day ()));
+  [%expect {| 2026-01-01 00:00:00.000000000Z |}];
+  print_endline
+    (to_string_utc
+       (next_multiple
+          ~base:max_value_for_1us_rounding
+          ~after:(of_string_with_utc_offset "1914-01-12 00:00:00Z")
+          ~interval:Span.day
+          ()));
+  [%expect {| 2104-11-29 00:00:00.000000000Z |}]
+;;
 
 (* Dropping Time in favor of Time_ns is possible and has been discussed, but we have
    chosen not to do so at this time for a few reasons:
