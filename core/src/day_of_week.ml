@@ -171,7 +171,9 @@ let iso_8601_weekday_number t =
 ;;
 
 let num_days_in_week = 7
-let shift t i = of_int_exn (Int.( % ) (to_int t + i) num_days_in_week)
+let shift t i =
+  of_int_exn (Int.( % ) (to_int t + Int.( % ) i num_days_in_week) num_days_in_week)
+;;
 
 let num_days ~from ~to_ =
   let d = to_int to_ - to_int from in
