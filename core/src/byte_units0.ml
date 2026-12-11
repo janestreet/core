@@ -21,6 +21,8 @@ end = struct
     let mib = kib * kib in
     let gib = kib * mib in
     let n_abs = abs n in
+    (* [abs min_value] is negative; treat it as the largest magnitude. *)
+    let n_abs = if n_abs < zero then max_value else n_abs in
     if n_abs < kib
     then sprintf "%dB" (to_int_exn n)
     else if n_abs < mib
@@ -38,6 +40,8 @@ end = struct
     let tib = kib * gib in
     let pib = kib * tib in
     let n_abs = abs n in
+    (* [abs min_value] is negative; treat it as the largest magnitude. *)
+    let n_abs = if n_abs < zero then max_value else n_abs in
     let f ~suffix ~size n =
       let f = to_float n /. to_float size in
       (* [%.3g] would switch to scientific notation for magnitudes that round to >= 1000

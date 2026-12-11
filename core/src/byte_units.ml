@@ -104,7 +104,8 @@ let arg_type = Command.Arg_type.create of_string
 
 let largest_measure t =
   let t_abs = of_repr (Repr.abs (to_repr t)) in
-  if t_abs >= exabyte
+  (* [abs min_value] is negative. *)
+  if t_abs >= exabyte || t_abs < zero
   then `Exabytes
   else if t_abs >= petabyte
   then `Petabytes
