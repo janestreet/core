@@ -58,6 +58,9 @@ module Stable = struct
           | Some e ->
             (* [s] is in scientific notation. Simply adjust the exponent after 'e'. *)
             let exp = Int.of_string (String.drop_prefix s (e + 1)) in
+            (* Clamp so that [exp + by] cannot overflow. Exponents beyond +/-1000 read as 0
+               or infinity either way. *)
+            let exp = Int.clamp_exn exp ~min:(-1000) ~max:1000 in
             let exp = exp + by in
             if exp = 0
             then
