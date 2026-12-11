@@ -471,7 +471,11 @@ let add_months t n =
   try_create (day t)
 ;;
 
-let add_years t n = add_months t (n * 12)
+let add_years t n =
+  if Int.( > ) n (Int.max_value / 12) || Int.( < ) n (Int.min_value / 12)
+  then invalid_argf "Date.add_years: %d years is out of range" n ();
+  add_months t (n * 12)
+;;
 
 (* http://en.wikipedia.org/wiki/Determination_of_the_day_of_the_week#Purely_mathematical_methods
 
